@@ -1,0 +1,42 @@
+name: build-from-zip
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    tags: ['v*']
+    paths: ['WinTweak-Pro.zip']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: Expand-Archive WinTweak-Pro.zip -DestinationPath work -Force
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test work/WinTweak-Pro/tests/Tests.csproj -c Release
+      - run: dotnet publish work/WinTweak-Pro/src/WinTweak.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o out
+      - shell: pwsh
+        run: |
+          $f = @(Get-ChildItem out -Recurse -File)
+          if ($f.Count -ne 1 -or $f[0].Extension -ne '.exe') { $f; throw 'Output is not a single EXE' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WinTweakPro
+          path: out/WinTweak.exe
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: WinTweakPro
+      - run: gh release create "$GITHUB_REF_NAME" WinTweak.exe --repo "$GITHUB_REPOSITORY" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
